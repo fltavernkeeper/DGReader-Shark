@@ -46,7 +46,7 @@ class OcrService {
         if (this.sock && !this.sock.destroyed) { return; }
         if (!this.child) {
             this.child = spawn('powershell', [
-                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', this.daemon, '-Port', String(this.port)
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', this.daemon, '-Port', String(this.port), '-ParentPid', String(process.pid)
             ], { windowsHide: true, stdio: 'ignore' });
             this.child.on('exit', () => {
                 this.child = null;

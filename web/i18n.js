@@ -442,6 +442,13 @@
     '遮断失败惩罚：启用后在遮断失败时会视情况施加遮断失败惩罚。选项为对应的波形来源。“待释放队列”选项仅完全遮断模式可选。遮断失败惩罚不会影响感官遮断崩溃进度。': '遮断失敗ペナルティ：有効にすると遮断失敗時に状況に応じて遮断失敗ペナルティを適用します。オプションは対応する波形ソースです。「解放待ちキュー」は完全遮断モードでのみ選択できます。遮断失敗ペナルティは感覚遮断崩壊進行に影響しません。',
     '遮断失败率：每次遮断有概率失败，失败时正常播放当前规则且强度 +10（默认）。': '遮断失敗率：遮断のたびに失敗する可能性があります。失敗時は現在のルールを通常再生し、強度+10（デフォルト）します。',
     '遮断失败时波形增幅：可以调节遮断失败时的波形强度增加量，默认+10。': '遮断失敗時の波形ブースト：遮断失敗時の波形強度の増加量を調整できます。デフォルトは+10です。',
+    '最高强度': '最大強度',
+    '强度上限': '強度上限',
+    '显示波形图': '波形図表示',
+    '是': 'はい',
+    '否': 'いいえ',
+    '上次连接：': '前回の接続：',
+    '蓝牙连接已断开': 'Bluetooth接続が切断されました',
   });
   Object.assign(EN, {
     '语言': 'Language',
@@ -702,6 +709,13 @@
     '遮断失败惩罚：启用后在遮断失败时会视情况施加遮断失败惩罚。选项为对应的波形来源。“待释放队列”选项仅完全遮断模式可选。遮断失败惩罚不会影响感官遮断崩溃进度。': 'Failure penalty: when enabled, applies a failure penalty on masking failure depending on the situation. Options select the waveform source. Pending release is available only in complete masking. Failure penalties do not affect sensory collapse progress.',
     '遮断失败率：每次遮断有概率失败，失败时正常播放当前规则且强度 +10（默认）。': 'Masking failure rate: each masking attempt may fail; on failure, the current rule plays normally with strength +10 (default).',
     '遮断失败时波形增幅：可以调节遮断失败时的波形强度增加量，默认+10。': 'Failure waveform boost: adjusts the strength increase applied on masking failure; default +10.',
+    '最高强度': 'Max strength',
+    '强度上限': 'Max strength',
+    '显示波形图': 'Waveform',
+    '是': 'Yes',
+    '否': 'No',
+    '上次连接：': 'Last connected: ',
+    '蓝牙连接已断开': 'Bluetooth disconnected',
   });
 
   var DICTS = { ja: JA, en: EN };

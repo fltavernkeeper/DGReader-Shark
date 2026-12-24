@@ -12,6 +12,8 @@
  */
 
 const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const net = require('net');
 
 function clamp(v, lo, hi) {
@@ -38,6 +40,8 @@ class OpossumDevice {
         this.daemon = options.daemon;
         this.port = options.port || 17890;
         this.waves = options.waves;
+        this.dataDir = options.dataDir || '';
+        this.onChange = typeof options.onChange === 'function' ? options.onChange : null;
         this.child = null;
         this.sock = null;
         this.pending = new Map();
@@ -46,12 +50,91 @@ class OpossumDevice {
         this.connected = false;
         this.name = '';
         this.address = '';
+        this.savedName = '';
+        this.savedAddress = '';
         this.lastError = '';
         this.waveTimer = null;
+        this.pingTimer = null;
         this.channels = { A: newChannel(), B: newChannel() };
         this.sequences = { A: null, B: null };
         this.sequenceToken = { A: 0, B: 0 };
         this.testToken = 0;
+        this.loadSavedDevice();
+    }
+
+    savedDeviceFile() {
+        return this.dataDir ? path.join(this.dataDir, 'device.json') : '';
+    }
+
+    loadSavedDevice() {
+        const file = this.savedDeviceFile();
+        if (!file) { return; }
+        try {
+            let t = fs.readFileSync(file, 'utf8');
+            if (t.charCodeAt(0) === 0xfeff) { t = t.slice(1); }
+            const d = JSON.parse(t);
+            const addr = String((d && d.address) || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+            if (addr.length === 12) {
+                this.savedAddress = addr;
+                this.savedName = String((d && d.name) || '');
+                if (!this.address) {
+                    this.address = addr;
+                    this.name = this.savedName;
+                }
+            }
+        } catch (e) { /* ignore */ }
+    }
+
+    saveConnectedDevice(address, name) {
+        this.savedAddress = address;
+        this.savedName = name || this.savedName || '';
+        const file = this.savedDeviceFile();
+        if (!file) { return; }
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, JSON.stringify({
+                address: this.savedAddress,
+                name: this.savedName,
+                updatedAt: Date.now()
+            }, null, 2), 'utf8');
+        } catch (e) { /* ignore */ }
+    }
+
+    notifyChange() {
+        if (this.onChange) {
+            try { this.onChange(this.status()); } catch (e) { /* ignore */ }
+        }
+    }
+
+    handleRemoteDisconnect(reason) {
+        if (!this.connected) { return; }
+        this.connected = false;
+        this.lastError = reason || '蓝牙连接已断开';
+        this.stopAll();
+        this.stopPingTimer();
+        this.log(this.lastError);
+        this.notifyChange();
+    }
+
+    ensurePingTimer() {
+        if (this.pingTimer) { return; }
+        this.pingTimer = setInterval(() => {
+            if (!this.connected || !this.sock) { return; }
+            if (this.pending.size > 4) { return; }
+            this.call({ cmd: 'status' }, 4000).then((r) => {
+                if (r && r.connected === false && this.connected) {
+                    this.handleRemoteDisconnect('蓝牙连接已断开');
+                }
+            }).catch(() => { });
+        }, 3000);
+        if (typeof this.pingTimer.unref === 'function') { this.pingTimer.unref(); }
+    }
+
+    stopPingTimer() {
+        if (this.pingTimer) {
+            clearInterval(this.pingTimer);
+            this.pingTimer = null;
+        }
     }
 
     nextTestOwner() {
@@ -68,7 +151,7 @@ class OpossumDevice {
         try {
             this.child = spawn('powershell', [
                 '-NoProfile', '-ExecutionPolicy', 'Bypass',
-                '-File', this.daemon, '-Port', String(this.port)
+                '-File', this.daemon, '-Port', String(this.port), '-ParentPid', String(process.pid)
             ], { stdio: 'ignore', windowsHide: true });
         } catch (e) {
             this.lastError = '无法启动 PowerShell: ' + e.message;
@@ -99,7 +182,14 @@ class OpossumDevice {
                 sock.setEncoding('utf8');
                 sock.setNoDelay(true);
                 sock.on('data', (d) => this.onData(d));
-                sock.on('close', () => { this.sock = null; this.connected = false; });
+                sock.on('close', () => {
+                    this.sock = null;
+                    const wasConnected = this.connected;
+                    this.connected = false;
+                    this.stopWaveTimer();
+                    this.stopPingTimer();
+                    if (wasConnected) { this.notifyChange(); }
+                });
                 finish(true);
             });
         });
@@ -152,26 +242,52 @@ class OpossumDevice {
     async connect(address) {
         const normalized = String(address || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
         if (normalized.length !== 12) {
-            throw new Error('蓝牙地址应为 12 位十六进制，');
+            throw new Error('蓝牙地址应为 12 位十六进制');
         }
-        await this.start();
-        const r = await this.call({ cmd: 'connect', address: normalized });
-        this.connected = true;
-        this.name = r.name || '';
-        this.address = normalized;
-        this.lastError = '';
-        this.log(`已连接 ${this.name} (${normalized})`);
-        return r;
+        try {
+            await this.start();
+            const r = await this.call({ cmd: 'connect', address: normalized });
+            this.connected = true;
+            this.name = r.name || this.savedName || '';
+            this.address = normalized;
+            this.lastError = '';
+            this.saveConnectedDevice(normalized, this.name);
+            this.ensurePingTimer();
+            this.log(`已连接 ${this.name} (${normalized})`);
+            this.notifyChange();
+            return r;
+        } catch (e) {
+            this.connected = false;
+            this.lastError = e.message || '连接失败';
+            this.stopPingTimer();
+            this.stopWaveTimer();
+            this.notifyChange();
+            throw e;
+        }
     }
 
     async setStrength(a, b, timeoutMs) {
-        return this.call({ cmd: 'b3', a: clamp(a, 0, 200), b: clamp(b, 0, 200) }, timeoutMs || 5000);
+        try {
+            return await this.call({ cmd: 'b3', a: clamp(a, 0, 200), b: clamp(b, 0, 200) }, timeoutMs || 5000);
+        } catch (e) {
+            if (this.connected && /not connected|disconnected|GATT write failed|超时/i.test(e.message)) {
+                this.handleRemoteDisconnect('蓝牙连接已断开');
+            }
+            throw e;
+        }
     }
 
     async sendB0(aArr, bArr) {
         const aa = (Array.isArray(aArr) ? aArr : [aArr, aArr, aArr, aArr]).map((v) => clamp(v, 0, 100));
         const bb = (Array.isArray(bArr) ? bArr : [bArr, bArr, bArr, bArr]).map((v) => clamp(v, 0, 100));
-        return this.call({ cmd: 'b0', aa: aa, bb: bb }, 3000);
+        try {
+            return await this.call({ cmd: 'b0', aa: aa, bb: bb }, 3000);
+        } catch (e) {
+            if (this.connected && /not connected|disconnected|GATT write failed|超时/i.test(e.message)) {
+                this.handleRemoteDisconnect('蓝牙连接已断开');
+            }
+            throw e;
+        }
     }
 
     // ---- 波形 / 通道 -----------------------------------------------------
@@ -379,15 +495,19 @@ class OpossumDevice {
 
     async disconnect() {
         this.stopAll();
+        this.stopPingTimer();
         if (this.sock && this.connected) {
             try { await this.setStrength(0, 0, 2000); } catch (e) { }
             try { await this.call({ cmd: 'disconnect' }, 5000); } catch (e) { }
         }
         this.connected = false;
+        this.lastError = '';
+        this.notifyChange();
     }
 
     async shutdown() {
         this.stopAll();
+        this.stopPingTimer();
         try { await this.call({ cmd: 'quit' }, 3000); } catch (e) { }
         if (this.sock) { try { this.sock.destroy(); } catch (e) { } this.sock = null; }
         if (this.child) { try { this.child.kill(); } catch (e) { } this.child = null; }
@@ -399,7 +519,9 @@ class OpossumDevice {
             running: !!this.sock,
             connected: this.connected,
             name: this.name,
-            address: this.address,
+            address: this.address || this.savedAddress || '',
+            savedName: this.savedName || '',
+            savedAddress: this.savedAddress || '',
             channels: {
                 A: {
                     strength: this.channels.A.strength,

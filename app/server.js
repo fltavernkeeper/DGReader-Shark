@@ -57,7 +57,15 @@ let DEVICE_DAEMON = path.join(__dirname, 'opossum-daemon.ps1');
 if (!fs.existsSync(DEVICE_DAEMON)) {
     DEVICE_DAEMON = path.join(__dirname, '..', 'OpossumBle', 'opossum-daemon.ps1');
 }
-const device = new OpossumDevice({ daemon: DEVICE_DAEMON, port: 17890, waves: waves });
+const device = new OpossumDevice({
+    daemon: DEVICE_DAEMON,
+    port: 17890,
+    waves: waves,
+    dataDir: DATA_DIR,
+    onChange(st) {
+        broadcast({ type: 'device', device: st, ts: Date.now() });
+    }
+});
 
 function buildActiveProfile() {
     const p = store.activeProject();
@@ -547,7 +555,13 @@ const outputSettings = {
         : 10,
     sensoryBoostMax: [10, 20, 30, 40, 50].includes(Number(profile.output && profile.output.sensoryBoostMax))
         ? Number(profile.output.sensoryBoostMax)
-        : 50
+        : 50,
+    maxStrengthA: Number.isFinite(Number(profile.output && profile.output.maxStrengthA))
+        ? Math.max(0, Math.min(200, Math.round(Number(profile.output.maxStrengthA))))
+        : 200,
+    maxStrengthB: Number.isFinite(Number(profile.output && profile.output.maxStrengthB))
+        ? Math.max(0, Math.min(200, Math.round(Number(profile.output.maxStrengthB))))
+        : 200
 };
 
 const transport = {
@@ -693,9 +707,18 @@ function sensoryBoostStep() {
 
 function boostActions(actions) {
     const boost = sensoryBoostStep();
-    return actions.map((a) => Object.assign({}, a, {
-        strength: Math.min(200, (Number(a.strength) || 0) + boost)
-    }));
+    return actions.map((a) => {
+        const out = Object.assign({}, a);
+        if (out.strength !== undefined) {
+            out.strength = Math.min(200, (Number(out.strength) || 0) + boost);
+        }
+        if (Array.isArray(out.steps) && out.steps.length) {
+            out.steps = out.steps.map((s) => Object.assign({}, s, {
+                strength: Math.min(200, (Number(s && s.strength) || 0) + boost)
+            }));
+        }
+        return out;
+    });
 }
 
 function sensoryRemember(rule, actions, ctx) {
@@ -1065,8 +1088,16 @@ function sensoryTrigger(rule, action, ctx) {
         sensory.streak = 0;
         const stored = actions.map((a) => {
             const out = Object.assign({}, a);
-            if (sensory.mode === 'normal' && out.strength !== undefined) {
-                out.strength = Math.max(0, Number(out.strength) - Math.max(0, Number(outputSettings.sensoryReduce) || 0));
+            const reduce = Math.max(0, Number(outputSettings.sensoryReduce) || 0);
+            if (sensory.mode === 'normal') {
+                if (out.strength !== undefined) {
+                    out.strength = Math.max(0, Number(out.strength) - reduce);
+                }
+                if (Array.isArray(out.steps) && out.steps.length) {
+                    out.steps = out.steps.map((s) => Object.assign({}, s, {
+                        strength: Math.max(0, (Number(s && s.strength) || 0) - reduce)
+                    }));
+                }
             }
             return out;
         });
@@ -1079,7 +1110,7 @@ function sensoryTrigger(rule, action, ctx) {
             sensory.queue.push({ rule, actions: stored, ctx });
         }
     }
-    for (let i = 0; i < count; i += 1) { sensoryPressure(count); }
+    for (let i = 0; i < 2; i += 1) { sensoryPressure(2); }
     sensoryCheckpoint();
     if (sensory.C >= 100) { sensoryCollapse(); return; }
     if (sensory.processed >= sensory.difficulty) { sensoryWin(); return; }
@@ -1174,6 +1205,12 @@ function applyOutputSettings(o) {
     outputSettings.sensoryBoost = [10, 20, 30, 40, 50].includes(Number(src.sensoryBoost)) ? Number(src.sensoryBoost) : 10;
     outputSettings.sensoryBoostMin = [10, 20, 30, 40, 50].includes(Number(src.sensoryBoostMin)) ? Number(src.sensoryBoostMin) : 10;
     outputSettings.sensoryBoostMax = [10, 20, 30, 40, 50].includes(Number(src.sensoryBoostMax)) ? Number(src.sensoryBoostMax) : 50;
+    outputSettings.maxStrengthA = Number.isFinite(Number(src.maxStrengthA))
+        ? Math.max(0, Math.min(200, Math.round(Number(src.maxStrengthA))))
+        : 200;
+    outputSettings.maxStrengthB = Number.isFinite(Number(src.maxStrengthB))
+        ? Math.max(0, Math.min(200, Math.round(Number(src.maxStrengthB))))
+        : 200;
 }
 
 function persistOutputSettings() {
@@ -1199,7 +1236,9 @@ function persistOutputSettings() {
         sensoryBoostMode: outputSettings.sensoryBoostMode,
         sensoryBoost: outputSettings.sensoryBoost,
         sensoryBoostMin: outputSettings.sensoryBoostMin,
-        sensoryBoostMax: outputSettings.sensoryBoostMax
+        sensoryBoostMax: outputSettings.sensoryBoostMax,
+        maxStrengthA: outputSettings.maxStrengthA,
+        maxStrengthB: outputSettings.maxStrengthB
     });
     store.save();
 }
@@ -1373,6 +1412,8 @@ function transportSnapshot() {
         releaseGap: outputSettings.releaseGap,
         releaseGapMin: outputSettings.releaseGapMin,
         releaseGapMax: outputSettings.releaseGapMax,
+        maxStrengthA: outputSettings.maxStrengthA,
+        maxStrengthB: outputSettings.maxStrengthB,
         queueLength: queueCount(),
         current: transport.current ? transport.current.rule.id : '',
         paused: transport.paused ? transport.paused.rule.id : ''
@@ -1593,13 +1634,25 @@ function enqueueSplit(batch, queueOnly) {
     }
 }
 
+function channelMaxStrength(ch) {
+    const key = String(ch || '').toUpperCase();
+    const val = key === 'B' ? outputSettings.maxStrengthB : outputSettings.maxStrengthA;
+    return Number.isFinite(Number(val)) ? Math.max(0, Math.min(200, Math.round(Number(val)))) : 200;
+}
+
 function deliverActions(rule, action, ctx, edge) {
     const actions = Array.isArray(action) ? action : [action];
     for (const raw of actions) {
         if (!raw || raw.enabled === false) { continue; }
         const a = Object.assign({}, raw);
+        const cap = channelMaxStrength(a.channel);
         if (a.strength !== undefined) {
-            a.strength = Math.max(0, Math.min(200, num(a.strength)));
+            a.strength = Math.max(0, Math.min(cap, num(a.strength)));
+        }
+        if (Array.isArray(a.steps) && a.steps.length) {
+            a.steps = a.steps.map((s) => Object.assign({}, s, {
+                strength: Math.max(0, Math.min(cap, num(s && s.strength)))
+            }));
         }
         if (waves.isRandom(a.wave)) { a.wave = waves.pickRandomName(); }
         if (a.channel) {
@@ -1610,8 +1663,13 @@ function deliverActions(rule, action, ctx, edge) {
                 if (channelOwner[ch] && channelOwner[ch] !== rule.id) { continue; }
                 const fallback = findFallback(ch, rule);
                 if (fallback) {
+                    const fbCap = channelMaxStrength(ch);
+                    const fbAction = Object.assign({}, fallback.action);
+                    if (fbAction.strength !== undefined) {
+                        fbAction.strength = Math.max(0, Math.min(fbCap, num(fbAction.strength)));
+                    }
                     channelOwner[ch] = fallback.rule.id;
-                    for (const out of outputs) { out.apply(fallback.rule, fallback.action, ctx, 'ON'); }
+                    for (const out of outputs) { out.apply(fallback.rule, fbAction, ctx, 'ON'); }
                     continue;
                 }
                 delete channelOwner[ch];
@@ -2139,6 +2197,15 @@ if (require.main === module) {
                 return;
             }
 
+            if (url === '/logo.png') {
+                fs.readFile(path.join(WEB_DIR, 'logo.png'), (err, data) => {
+                    if (err) { res.writeHead(404); res.end('not found'); return; }
+                    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+                    res.end(data);
+                });
+                return;
+            }
+
             if (url === '/state') {
                 const body = JSON.stringify({
                     connected: state.connected,
@@ -2284,6 +2351,14 @@ if (require.main === module) {
                             const boost = Number(o.sensoryBoostMax);
                             outputSettings.sensoryBoostMax = [10, 20, 30, 40, 50].includes(boost) ? boost : 50;
                         }
+                        if (o.maxStrengthA !== undefined) {
+                            const maxA = Number(o.maxStrengthA);
+                            outputSettings.maxStrengthA = Number.isFinite(maxA) ? Math.max(0, Math.min(200, Math.round(maxA))) : 200;
+                        }
+                        if (o.maxStrengthB !== undefined) {
+                            const maxB = Number(o.maxStrengthB);
+                            outputSettings.maxStrengthB = Number.isFinite(maxB) ? Math.max(0, Math.min(200, Math.round(maxB))) : 200;
+                        }
                         const proj = store.activeProject();
                         const scene = store.activeScene(proj);
                         if (proj && scene) {
@@ -2306,7 +2381,9 @@ if (require.main === module) {
                                 sensoryBoostMode: outputSettings.sensoryBoostMode,
                                 sensoryBoost: outputSettings.sensoryBoost,
                                 sensoryBoostMin: outputSettings.sensoryBoostMin,
-                                sensoryBoostMax: outputSettings.sensoryBoostMax
+                                sensoryBoostMax: outputSettings.sensoryBoostMax,
+                                maxStrengthA: outputSettings.maxStrengthA,
+                                maxStrengthB: outputSettings.maxStrengthB
                             });
                         }
                         profile.output = {
@@ -2328,7 +2405,9 @@ if (require.main === module) {
                             sensoryBoostMode: outputSettings.sensoryBoostMode,
                             sensoryBoost: outputSettings.sensoryBoost,
                             sensoryBoostMin: outputSettings.sensoryBoostMin,
-                            sensoryBoostMax: outputSettings.sensoryBoostMax
+                            sensoryBoostMax: outputSettings.sensoryBoostMax,
+                            maxStrengthA: outputSettings.maxStrengthA,
+                            maxStrengthB: outputSettings.maxStrengthB
                         };
                         broadcast({ type: 'config', profile: profile, output: outputSettings, ts: Date.now() });
                         console.log(`[输出] 模式=${outputSettings.mode} 播放=${outputSettings.playbackMode} 冲突=${outputSettings.conflictMode} 队列=${outputSettings.queueLimit}`);
@@ -2871,7 +2950,7 @@ if (require.main === module) {
                     let address = '';
                     try { address = String(JSON.parse(body).address || ''); } catch (e) { }
                     if (!/^[0-9a-fA-F]{12}$/.test(address.replace(/:/g, ''))) {
-                        jsonRes(res, 400, { ok: false, error: '地址格式应为 12 位十六进制，' });
+                        jsonRes(res, 400, { ok: false, error: '地址格式应为 12 位十六进制' });
                         return;
                     }
                     device.connect(address.replace(/:/g, ''))
@@ -2988,7 +3067,15 @@ if (require.main === module) {
         });
     }
 
-    process.on('SIGINT', async () => { console.log('\n退出'); try { await device.shutdown(); } catch (e) { } process.exit(0); });
+    const cleanupAndExit = async () => {
+        console.log('\n退出');
+        try { await device.shutdown(); } catch (e) { }
+        try { await ocr.stop(); } catch (e) { }
+        process.exit(0);
+    };
+    process.on('SIGINT', cleanupAndExit);
+    process.on('SIGTERM', cleanupAndExit);
+    process.on('SIGHUP', cleanupAndExit);
 }
 
 module.exports = { handle, state, rules, evaluateAll, buildContext };

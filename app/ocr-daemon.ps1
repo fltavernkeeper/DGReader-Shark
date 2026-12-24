@@ -1,5 +1,6 @@
 ﻿param(
-    [int]$Port = 17892
+    [int]$Port = 17892,
+    [int]$ParentPid = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -118,6 +119,20 @@ function Invoke-Ocr([int]$x, [int]$y, [int]$w, [int]$h, [string]$lang) {
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
 $listener.Start()
 $running = $true
+
+if ($ParentPid -gt 0) {
+    $watchdog = [powershell]::Create().AddScript({
+        param($ppid, $ls)
+        while ($true) {
+            Start-Sleep -Seconds 2
+            if (-not (Get-Process -Id $ppid -ErrorAction SilentlyContinue)) {
+                try { $ls.Stop() } catch { }
+                [Environment]::Exit(0)
+            }
+        }
+    }).AddArgument($ParentPid).AddArgument($listener)
+    $watchdog.BeginInvoke() | Out-Null
+}
 
 while ($running) {
     $client = $listener.AcceptTcpClient()

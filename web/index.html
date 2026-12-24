@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>DGReader 鲨鱼版</title>
+<link rel="icon" type="image/png" href="logo.png" />
 <style>
   :root {
     --bg:#0b0f14; --panel:#121821; --panel2:#0e141c; --line:#1f2a37;
@@ -15,6 +16,7 @@
   header{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#111823,#0d131b);position:sticky;top:0;z-index:5;flex-wrap:wrap}
   header h1{font-size:15px;margin:0;font-weight:600}
   header .sub{color:var(--muted);font-size:12px}
+  .brand-logo{width:38px;height:38px;flex:0 0 38px;display:block;object-fit:contain}
   .dot{width:9px;height:9px;border-radius:50%;background:var(--red);box-shadow:0 0 8px #ef444488}
   .dot.on{background:var(--accent);box-shadow:0 0 8px #4ade8088}
   .dot.yellow{background:var(--warn);box-shadow:0 0 8px #fbbf2488}
@@ -58,10 +60,25 @@
   .log .t{color:#5b6b7f;flex:0 0 62px}
   .log .on{color:var(--accent)} .log .off{color:#94a3b8}
   .log .rid{color:var(--warn)}
-  .channels{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .ch{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px}
-  .ch .name{color:var(--muted);font-size:12px}.ch .val{font-size:28px;font-weight:700}
+  .channels{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .ch{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 10px;display:flex;flex-direction:column;gap:6px;min-width:0;container-type:inline-size}
+  .ch-top{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;justify-content:space-between}
+  .ch .name{color:var(--muted);font-size:12px;white-space:nowrap}
+  .ch-ctrls{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:nowrap}
+  .ch-ctrl{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .ch-ctrl input{width:46px;padding:2px 4px;font-size:12px;text-align:right}
+  .ch-ctrl select{width:auto;min-width:42px;padding:2px 2px;font-size:12px}
+  .ch-body{display:flex;align-items:center;gap:8px;min-height:46px}
+  .ch-stat{flex:0 0 56px;min-width:0}
+  .ch .val{font-size:26px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
   .ch .pulse{color:var(--muted);font-size:12px;min-height:18px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ch-wave{flex:1;min-width:0;height:42px;display:flex;align-items:center}
+  .ch-wave canvas{display:block;width:100%;height:42px}
+  @container (max-width:320px){
+    .ch-ctrl .label-text{display:none}
+    .ch-ctrl input{width:50px}
+    .ch-ctrl select{width:52px;min-width:0}
+  }
 .wave-previews{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .wave-preview{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
 .wave-preview-label{color:var(--muted);font-size:12px;line-height:16px;margin-bottom:2px}
@@ -118,6 +135,7 @@
 </head>
 <body>
 <header>
+  <img class="brand-logo" src="logo.png" alt="DGReader" width="38" height="38" />
   <div>
     <h1>DGReader 鲨鱼版</h1>
     <div class="sub">文字 → 规则 → 震动 · 把你的文字游戏变成震动游戏~</div>
@@ -270,8 +288,32 @@
             </label>
           </div>
           <div class="channels">
-            <div class="ch"><div class="name">通道 A</div><div class="val" id="chA">0</div><div class="pulse" id="pulseA"></div></div>
-            <div class="ch"><div class="name">通道 B</div><div class="val" id="chB">0</div><div class="pulse" id="pulseB"></div></div>
+            <div class="ch">
+              <div class="ch-top">
+                <div class="name">通道 A</div>
+                <div class="ch-ctrls">
+                  <label class="ch-ctrl"><span class="label-text">强度上限</span><input id="maxStrengthA" title="最高强度" type="number" min="0" max="200" step="1" value="200" /></label>
+                  <label class="ch-ctrl"><span class="label-text">显示波形图</span><select id="showWaveA" title="显示波形图"><option value="0" selected>否</option><option value="1">是</option></select></label>
+                </div>
+              </div>
+              <div class="ch-body">
+                <div class="ch-stat"><div class="val" id="chA">0</div><div class="pulse" id="pulseA"></div></div>
+                <div class="ch-wave" id="chWaveWrapA"><canvas id="chWaveCanvasA" height="42"></canvas></div>
+              </div>
+            </div>
+            <div class="ch">
+              <div class="ch-top">
+                <div class="name">通道 B</div>
+                <div class="ch-ctrls">
+                  <label class="ch-ctrl"><span class="label-text">强度上限</span><input id="maxStrengthB" title="最高强度" type="number" min="0" max="200" step="1" value="200" /></label>
+                  <label class="ch-ctrl"><span class="label-text">显示波形图</span><select id="showWaveB" title="显示波形图"><option value="0" selected>否</option><option value="1">是</option></select></label>
+                </div>
+              </div>
+              <div class="ch-body">
+                <div class="ch-stat"><div class="val" id="chB">0</div><div class="pulse" id="pulseB"></div></div>
+                <div class="ch-wave" id="chWaveWrapB"><canvas id="chWaveCanvasB" height="42"></canvas></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -815,7 +857,7 @@
       <section class="panel">
           <div class="hd"><b>关于</b><span>DGReader 鲨鱼版</span></div>
           <div class="bd note">
-          当前版本：<span id="aboutVersion">v1.12</span><br>
+          当前版本：<span id="aboutVersion">v1.13</span><br>
           最新 Release：<a href="https://github.com/fltavernkeeper/DGReader-Shark/releases" target="_blank" rel="noopener">github.com/fltavernkeeper/DGReader-Shark/releases</a><br>
           Discussions：<a href="https://github.com/fltavernkeeper/DGReader-Shark/discussions" target="_blank" rel="noopener">github.com/fltavernkeeper/DGReader-Shark/discussions</a><br>
           <span class="dim">更新不定期。<br>使用问题、兼容性讨论、经验交流、功能建议、波形与预设，都可以在 Discussions 页面讨论。</span>
@@ -1007,7 +1049,7 @@
   </div>
 </div>
 
-<footer><span class="ver">v1.12 By FL</span></footer>
+<footer><span class="ver">v1.13 By FL</span></footer>
 
 <script src="i18n.js"></script>
 <script>
@@ -1064,6 +1106,8 @@
     if (t.playbackMode && $('playbackMode')) { $('playbackMode').value = t.playbackMode; }
     if (t.conflictMode && $('conflictMode')) { $('conflictMode').value = t.conflictMode; }
     if (t.queueLimit && $('queueLimit')) { $('queueLimit').value = String(t.queueLimit); }
+    if (t.maxStrengthA !== undefined && $('maxStrengthA')) { $('maxStrengthA').value = String(t.maxStrengthA); }
+    if (t.maxStrengthB !== undefined && $('maxStrengthB')) { $('maxStrengthB').value = String(t.maxStrengthB); }
     if (t.releaseGapMode) { applyReleaseGapUI(t); }
     updateReleaseGapEnabled();
     if (t.state && t.state !== 'play') {
@@ -1071,6 +1115,9 @@
       if ($('chB')) { $('chB').textContent = '0'; }
       if ($('pulseA')) { $('pulseA').textContent = ''; }
       if ($('pulseB')) { $('pulseB').textContent = ''; }
+      readChState.A = { active: false, strength: 0, wave: '', start: 0, end: 0, cycleMs: 0, steps: null };
+      readChState.B = { active: false, strength: 0, wave: '', start: 0, end: 0, cycleMs: 0, steps: null };
+      drawReadWavePreviews();
     }
     renderTransportStatus();
   }
@@ -1085,8 +1132,22 @@
     }).catch(function (e) { setStatus($('transportStatus'), e.message, false); });
   }
 
+  function maxStrengthInput(id) {
+    var el = $(id);
+    if (!el) { return 200; }
+    var raw = String(el.value == null ? '' : el.value).trim();
+    if (!raw) { return 200; }
+    var n = Number(raw);
+    if (!Number.isFinite(n)) { return 200; }
+    return Math.max(0, Math.min(200, Math.round(n)));
+  }
+
   function saveTransportSettings() {
     var prev = output || {};
+    var maxA = maxStrengthInput('maxStrengthA');
+    var maxB = maxStrengthInput('maxStrengthB');
+    if ($('maxStrengthA')) { $('maxStrengthA').value = String(maxA); }
+    if ($('maxStrengthB')) { $('maxStrengthB').value = String(maxB); }
     fetch('/api/output', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -1097,7 +1158,9 @@
         releaseGapMode: $('releaseGapMode').value,
         releaseGap: Number($('releaseGapValue').value),
         releaseGapMin: Number($('releaseGapMin').value),
-        releaseGapMax: Number($('releaseGapMax').value)
+        releaseGapMax: Number($('releaseGapMax').value),
+        maxStrengthA: maxA,
+        maxStrengthB: maxB
       })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d.ok) { throw new Error(d.error || '保存失败'); }
@@ -1109,7 +1172,9 @@
         releaseGapMode: output.releaseGapMode,
         releaseGap: output.releaseGap,
         releaseGapMin: output.releaseGapMin,
-        releaseGapMax: output.releaseGapMax
+        releaseGapMax: output.releaseGapMax,
+        maxStrengthA: output.maxStrengthA,
+        maxStrengthB: output.maxStrengthB
       });
     }).catch(function (e) { setStatus($('transportStatus'), e.message, false); });
   }
@@ -1709,9 +1774,10 @@
     if (a.action && a.action.channel) {
       var key = String(a.action.channel).toUpperCase();
       var strength = a.edge === 'ON' ? (a.action.strength || 0) : 0;
-      var displayWave = isSequence ? ('序列 ' + a.action.steps.length + ' 步') : (waveName || '');
+      var displayWave = isSequence ? ('序列 ' + a.action.steps.length + ' 步') : ((WAVE_NAMES[waveName] || waveName) || '');
       if (key === 'A') { $('chA').textContent = strength; $('pulseA').textContent = a.edge === 'ON' ? displayWave : ''; }
       if (key === 'B') { $('chB').textContent = strength; $('pulseB').textContent = a.edge === 'ON' ? displayWave : ''; }
+      updateReadChannelWave(key, a.edge, a.action);
     }
   }
 
@@ -1744,7 +1810,9 @@
         releaseGapMode: output.releaseGapMode,
         releaseGap: output.releaseGap,
         releaseGapMin: output.releaseGapMin,
-        releaseGapMax: output.releaseGapMax
+        releaseGapMax: output.releaseGapMax,
+        maxStrengthA: output.maxStrengthA,
+        maxStrengthB: output.maxStrengthB
       });
       fillVarOptions();
       renderRuleList();
@@ -2175,7 +2243,9 @@
       releaseGapMode: output && output.releaseGapMode,
       releaseGap: output && output.releaseGap,
       releaseGapMin: output && output.releaseGapMin,
-      releaseGapMax: output && output.releaseGapMax
+      releaseGapMax: output && output.releaseGapMax,
+      maxStrengthA: output && output.maxStrengthA,
+      maxStrengthB: output && output.maxStrengthB
     });
     applySensorySettings(output || {});
   }
@@ -2195,7 +2265,9 @@
         releaseGapMode: $('releaseGapMode').value,
         releaseGap: Number($('releaseGapValue').value),
         releaseGapMin: Number($('releaseGapMin').value),
-        releaseGapMax: Number($('releaseGapMax').value)
+        releaseGapMax: Number($('releaseGapMax').value),
+        maxStrengthA: maxStrengthInput('maxStrengthA'),
+        maxStrengthB: maxStrengthInput('maxStrengthB')
       })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d.ok) { throw new Error(d.error || '保存失败'); }
@@ -2258,7 +2330,27 @@
       $('devAVal').textContent = $('devA').value;
       $('devBVal').textContent = $('devB').value;
     }
-    if (s.address) { $('devAddress').value = s.address; }
+    if (s.address && !$('devAddress').value) { $('devAddress').value = s.address; }
+    else if (s.connected && s.address) { $('devAddress').value = s.address; }
+    var sel = $('devFound');
+    var savedAddr = s.savedAddress || s.address || '';
+    var savedName = s.savedName || s.name || '';
+    if (sel && savedAddr) {
+      var hasOpt = false;
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === savedAddr) { hasOpt = true; break; }
+      }
+      if (!hasOpt) {
+        var opt = document.createElement('option');
+        opt.value = savedAddr;
+        opt.textContent = t('上次连接：') + (savedName ? savedName + ' · ' : '') + savedAddr;
+        if (sel.options.length === 1 && !sel.options[0].value) {
+          sel.innerHTML = '';
+        }
+        sel.insertBefore(opt, sel.firstChild);
+        sel.value = savedAddr;
+      }
+    }
     updateDevWavePreviews();
   }
 
@@ -2701,7 +2793,7 @@
     return w && Number(w.cycleMs) > 0 ? Number(w.cycleMs) : 0;
   }
 
-  function drawWavePreview(canvas, name, phase) {
+  function drawWavePreview(canvas, name, phase, noBaseline) {
     if (!canvas) { return; }
     var w = findWave(name);
     var points = w && Array.isArray(w.preview) ? w.preview : [];
@@ -2713,9 +2805,11 @@
     var ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.strokeStyle = 'rgba(139,152,168,.18)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, height - 0.5); ctx.lineTo(width, height - 0.5); ctx.stroke();
+    if (!noBaseline) {
+      ctx.strokeStyle = 'rgba(139,152,168,.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, height - 0.5); ctx.lineTo(width, height - 0.5); ctx.stroke();
+    }
     if (!points.length) {
       ctx.fillStyle = '#8b98a8';
       ctx.font = '12px "Microsoft YaHei UI", "Segoe UI", sans-serif';
@@ -2776,6 +2870,106 @@
     if (!$('devWaveA') || !$('devWaveB')) { return; }
     drawWavePreview($('devWavePreviewA'), $('devWaveA').value, devChannelPhase('A'));
     drawWavePreview($('devWavePreviewB'), $('devWaveB').value, devChannelPhase('B'));
+  }
+
+  var readChState = {
+    A: { active: false, strength: 0, wave: '', start: 0, end: 0, cycleMs: 0, steps: null },
+    B: { active: false, strength: 0, wave: '', start: 0, end: 0, cycleMs: 0, steps: null }
+  };
+
+  function updateReadChannelWave(ch, edge, act) {
+    if (ch !== 'A' && ch !== 'B') { return; }
+    if (edge === 'OFF' || !act) {
+      readChState[ch] = { active: false, strength: 0, wave: '', start: 0, end: 0, cycleMs: 0, steps: null };
+      drawReadWavePreviews();
+      return;
+    }
+    var steps = Array.isArray(act.steps) && act.steps.length ? act.steps : null;
+    var wName = steps ? (steps[0].wave || 'const') : (act.wave || act.pulse || 'const');
+    var strength = steps ? (Number(steps[0].strength) || 0) : (Number(act.strength) || 0);
+    var sec = Number(act.seconds) || 0;
+    if (steps) {
+      var loop = Number(act.loop);
+      var oneLoop = steps.reduce(function (s, st) { return s + (Math.max(0.1, Number(st.seconds) || 0.1)); }, 0);
+      sec = loop > 0 ? oneLoop * loop : 0;
+    }
+    var nowMs = Date.now();
+    readChState[ch] = {
+      active: strength > 0,
+      strength: strength,
+      wave: wName,
+      start: nowMs,
+      end: sec > 0 ? nowMs + sec * 1000 : 0,
+      cycleMs: waveCycleMs(wName),
+      steps: steps,
+      loop: Number(act.loop) || 0
+    };
+    drawReadWavePreviews();
+  }
+
+  function resolveReadChannelFrame(ch) {
+    var st = readChState[ch];
+    if (!st || !st.active) { return null; }
+    var nowMs = Date.now();
+    if (st.end > 0 && nowMs >= st.end) {
+      st.active = false;
+      return null;
+    }
+    if (st.steps && st.steps.length) {
+      var elapsedSec = Math.max(0, (nowMs - st.start) / 1000);
+      var oneLoop = st.steps.reduce(function (s, step) { return s + Math.max(0.1, Number(step.seconds) || 0.1); }, 0);
+      if (oneLoop <= 0) { return null; }
+      var inLoop = elapsedSec % oneLoop;
+      var acc = 0;
+      for (var i = 0; i < st.steps.length; i++) {
+        var d = Math.max(0.1, Number(st.steps[i].seconds) || 0.1);
+        if (inLoop < acc + d || i === st.steps.length - 1) {
+          var stepWave = st.steps[i].wave || 'const';
+          var cyc = waveCycleMs(stepWave);
+          var stepElapsedMs = (inLoop - acc) * 1000;
+          var phase = cyc > 0 ? ((stepElapsedMs % cyc) / cyc) : ((inLoop - acc) / d);
+          return { wave: stepWave, phase: phase };
+        }
+        acc += d;
+      }
+    }
+    var cycle = st.cycleMs || waveCycleMs(st.wave);
+    var elapsed = Math.max(0, nowMs - st.start);
+    var ph = null;
+    if (cycle > 0) {
+      ph = (elapsed % cycle) / cycle;
+    } else if (st.end > st.start) {
+      ph = Math.min(1, elapsed / (st.end - st.start));
+    }
+    return { wave: st.wave, phase: ph };
+  }
+
+  function drawReadChannelCanvas(ch) {
+    var wrap = $('chWaveWrap' + ch);
+    var canvas = $('chWaveCanvas' + ch);
+    var sel = $('showWave' + ch);
+    if (!wrap || !canvas) { return; }
+    var show = !sel || sel.value !== '0';
+    wrap.style.visibility = show ? 'visible' : 'hidden';
+    if (!show) { return; }
+    var frame = resolveReadChannelFrame(ch);
+    if (!frame || !frame.wave) {
+      var dpr = window.devicePixelRatio || 1;
+      var width = Math.max(60, canvas.clientWidth || 160);
+      var height = 42;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      var ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      return;
+    }
+    drawWavePreview(canvas, frame.wave, frame.phase, true);
+  }
+
+  function drawReadWavePreviews() {
+    drawReadChannelCanvas('A');
+    drawReadChannelCanvas('B');
   }
 
   function updateDevWavePreviews() {
@@ -3174,8 +3368,15 @@
       case 'sensory': applySensoryState(ev.sensory); break;
       case 'channel': {
         var key = String(ev.channel || '').toUpperCase();
-        if (key === 'A') { $('chA').textContent = String(ev.strength || 0); $('pulseA').textContent = ev.wave || ''; }
-        if (key === 'B') { $('chB').textContent = String(ev.strength || 0); $('pulseB').textContent = ev.wave || ''; }
+        var str = Number(ev.strength) || 0;
+        var wLabel = ev.wave ? (WAVE_NAMES[ev.wave] || ev.wave) : '';
+        if (key === 'A') { $('chA').textContent = String(str); $('pulseA').textContent = wLabel; }
+        if (key === 'B') { $('chB').textContent = String(str); $('pulseB').textContent = wLabel; }
+        if (str <= 0) {
+          updateReadChannelWave(key, 'OFF', null);
+        } else {
+          updateReadChannelWave(key, 'ON', { channel: key, strength: str, wave: ev.wave || 'const', seconds: 0 });
+        }
         break;
       }
       case 'config':
@@ -3188,7 +3389,9 @@
             releaseGapMode: output.releaseGapMode,
             releaseGap: output.releaseGap,
             releaseGapMin: output.releaseGapMin,
-            releaseGapMax: output.releaseGapMax
+            releaseGapMax: output.releaseGapMax,
+            maxStrengthA: output.maxStrengthA,
+            maxStrengthB: output.maxStrengthB
           });
           applySensorySettings(output);
         }
@@ -3276,7 +3479,7 @@
     saveTransportSettings();
   };
   $('queueLimit').onchange = saveTransportSettings;
-  ['releaseGapMode', 'releaseGapValue', 'releaseGapMin', 'releaseGapMax'].forEach(function (id) {
+  ['releaseGapMode', 'releaseGapValue', 'releaseGapMin', 'releaseGapMax', 'maxStrengthA', 'maxStrengthB'].forEach(function (id) {
     if ($(id)) { $(id).onchange = saveTransportSettings; }
   });
   ['sensoryReleaseGapMode', 'sensoryReleaseGapValue', 'sensoryReleaseGapMin', 'sensoryReleaseGapMax'].forEach(function (id) {
@@ -3385,9 +3588,26 @@
       input.onchange = updateDevTestUI;
     }
   });
-  window.addEventListener('resize', updateDevWavePreviews);
+  ['A', 'B'].forEach(function (ch) {
+    var sw = $('showWave' + ch);
+    if (sw) {
+      try {
+        var saved = localStorage.getItem('dgreader.showWave' + ch);
+        if (saved === '0' || saved === '1') { sw.value = saved; }
+      } catch (e) { }
+      sw.onchange = function () {
+        try { localStorage.setItem('dgreader.showWave' + ch, this.value); } catch (e) { }
+        drawReadWavePreviews();
+      };
+    }
+  });
+  window.addEventListener('resize', function () {
+    updateDevWavePreviews();
+    drawReadWavePreviews();
+  });
   setInterval(function () {
     if ($('view-device') && $('view-device').classList.contains('active')) { drawDevWavePreviews(); }
+    if ($('view-read') && $('view-read').classList.contains('active')) { drawReadWavePreviews(); }
   }, 80);
   try { localStorage.removeItem('dgreader.device'); } catch (e) { }
 
@@ -3441,6 +3661,7 @@
       if (s.transport) { applyTransportState(s.transport); }
       if (s.sensory) { applySensoryState(s.sensory); }
       if (s.device) { renderDevice(s.device); }
+      drawReadWavePreviews();
       if (s.ocr) { $('ocrResult').textContent = s.ocr; }
     }).catch(function () {});
   }

@@ -1,6 +1,7 @@
 ﻿#Requires -Version 5.1
 param(
-    [int]$Port = 17890
+    [int]$Port = 17890,
+    [int]$ParentPid = 0
 )
 <#
   负鼠 BLE 常驻服务（stdin/stdout JSON 行协议）
@@ -41,6 +42,7 @@ $WRITE_CHAR = [guid]'0000150a-0000-1000-8000-00805f9b34fb'
 
 $script:device = $null
 $script:writeChar = $null
+$script:connectedAddress = ''
 
 function Respond($obj) {
     $json = $obj | ConvertTo-Json -Compress -Depth 4
@@ -80,15 +82,35 @@ function MakeB2([int]$a, [int]$b) {
 }
 
 function Write-Packet([byte[]]$bytes) {
-    if (-not $script:writeChar) { throw 'not connected' }
-    $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
-    $status = Await ($script:writeChar.WriteValueAsync($buffer)) ([Windows.Devices.Bluetooth.GenericAttributeProfile.GattCommunicationStatus])
-    return $status.ToString()
+    if (-not $script:writeChar -or -not $script:device) { throw 'not connected' }
+    if ($script:device.ConnectionStatus.ToString() -ne 'Connected') {
+        Disconnect-Device | Out-Null
+        throw 'device disconnected'
+    }
+    try {
+        $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
+        $status = Await ($script:writeChar.WriteValueAsync($buffer)) ([Windows.Devices.Bluetooth.GenericAttributeProfile.GattCommunicationStatus])
+        $st = $status.ToString()
+        if ($st -ne 'Success') {
+            Disconnect-Device | Out-Null
+            throw "GATT write failed: $st"
+        }
+        return $st
+    } catch {
+        Disconnect-Device | Out-Null
+        throw
+    }
 }
 
 function Connect-Device([string]$address) {
-    if ($script:writeChar) { return @{ ok = $true; name = $script:device.Name; status = 'already' } }
-    $addrValue = [uint64]::Parse(($address -replace '^0x', ''), [System.Globalization.NumberStyles]::HexNumber)
+    $normalized = ($address -replace '[^0-9A-Fa-f]', '').ToUpper()
+    if ($script:writeChar -and $script:device) {
+        if ($script:device.ConnectionStatus.ToString() -eq 'Connected' -and $script:connectedAddress -eq $normalized) {
+            return @{ ok = $true; name = $script:device.Name; status = 'already'; address = $normalized }
+        }
+        Disconnect-Device | Out-Null
+    }
+    $addrValue = [uint64]::Parse(($normalized -replace '^0x', ''), [System.Globalization.NumberStyles]::HexNumber)
     $device = Await ([Windows.Devices.Bluetooth.BluetoothLEDevice]::FromBluetoothAddressAsync($addrValue)) ([Windows.Devices.Bluetooth.BluetoothLEDevice])
     if (-not $device) { throw 'device not found' }
 
@@ -108,7 +130,18 @@ function Connect-Device([string]$address) {
     }
     $script:device = $device
     $script:writeChar = $wres.Characteristics[0]
-    return @{ ok = $true; name = $device.Name; status = 'connected'; address = $address }
+    $script:connectedAddress = $normalized
+    return @{ ok = $true; name = $device.Name; status = 'connected'; address = $normalized }
+}
+
+function Get-Status() {
+    if ($script:device -and $script:writeChar) {
+        if ($script:device.ConnectionStatus.ToString() -eq 'Connected') {
+            return @{ ok = $true; connected = $true; name = [string]$script:device.Name }
+        }
+        Disconnect-Device | Out-Null
+    }
+    return @{ ok = $true; connected = $false; name = '' }
 }
 
 function Scan-Devices() {
@@ -185,12 +218,27 @@ function Disconnect-Device() {
     }
     $script:device = $null
     $script:writeChar = $null
+    $script:connectedAddress = ''
     return @{ ok = $true; status = 'disconnected' }
 }
 
 $script:writer = $null
 $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
 $listener.Start()
+
+if ($ParentPid -gt 0) {
+    $watchdog = [powershell]::Create().AddScript({
+        param($ppid, $ls)
+        while ($true) {
+            Start-Sleep -Seconds 2
+            if (-not (Get-Process -Id $ppid -ErrorAction SilentlyContinue)) {
+                try { $ls.Stop() } catch { }
+                [Environment]::Exit(0)
+            }
+        }
+    }).AddArgument($ParentPid).AddArgument($listener)
+    $watchdog.BeginInvoke() | Out-Null
+}
 
 while ($true) {
     $client = $listener.AcceptTcpClient()
@@ -220,6 +268,11 @@ while ($true) {
         $r.id = $id
         Respond $r
     }
+    'status' {
+                    $r = Get-Status
+                    $r.id = $id
+                    Respond $r
+                }
     'connect' {
                     $r = Connect-Device ([string]$msg.address)
                     $r.id = $id
